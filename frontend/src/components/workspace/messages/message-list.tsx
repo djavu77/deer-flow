@@ -1,4 +1,5 @@
 import type { BaseStream } from "@langchain/langgraph-sdk/react";
+import { InfoIcon } from "lucide-react";
 
 import {
   Conversation,
@@ -13,6 +14,7 @@ import {
   hasContent,
   hasPresentFiles,
   hasReasoning,
+  isSummaryMessage,
 } from "@/core/messages/utils";
 import { useRehypeSplitWordsIntoSpans } from "@/core/rehype";
 import type { Subtask } from "@/core/tasks";
@@ -47,6 +49,7 @@ export function MessageList({
   const rehypePlugins = useRehypeSplitWordsIntoSpans(thread.isLoading);
   const updateSubtask = useUpdateSubtask();
   const messages = thread.messages;
+  const hasSummary = messages.length > 0 && isSummaryMessage(messages[0]!);
   if (thread.isThreadLoading && messages.length === 0) {
     return <MessageListSkeleton />;
   }
@@ -55,17 +58,27 @@ export function MessageList({
       className={cn("flex size-full flex-col justify-center", className)}
     >
       <ConversationContent className="mx-auto w-full max-w-(--container-width-md) gap-8 pt-12">
+        {hasSummary && (
+          <div className="border-border/50 bg-muted/30 mx-auto flex items-center gap-2 rounded-lg border px-4 py-2.5 text-sm">
+            <InfoIcon className="text-muted-foreground size-4 shrink-0" />
+            <span className="text-muted-foreground">
+              {t.conversation.summarized}
+            </span>
+          </div>
+        )}
         {groupMessages(messages, (group) => {
           if (group.type === "human" || group.type === "assistant") {
-            return group.messages.map((msg) => {
-              return (
-                <MessageListItem
-                  key={`${group.id}/${msg.id}`}
-                  message={msg}
-                  isLoading={thread.isLoading}
-                />
-              );
-            });
+            return group.messages
+              .filter((msg) => !isSummaryMessage(msg))
+              .map((msg) => {
+                return (
+                  <MessageListItem
+                    key={`${group.id}/${msg.id}`}
+                    message={msg}
+                    isLoading={thread.isLoading}
+                  />
+                );
+              });
           } else if (group.type === "assistant:clarification") {
             const message = group.messages[0];
             if (message && hasContent(message)) {
