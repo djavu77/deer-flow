@@ -149,8 +149,9 @@ class UploadsMiddleware(AgentMiddleware[UploadsMiddlewareState]):
         """Extract file info from message additional_kwargs.files.
 
         The frontend sends uploaded file metadata in additional_kwargs.files
-        after a successful upload. Each entry has: filename, size (bytes),
-        path (virtual path), status.
+        after a successful upload. Each entry has: filename (display name),
+        size (bytes), path (virtual path), status, and optionally
+        stored_filename (actual basename on disk).
 
         Args:
             message: The human message to inspect.
@@ -169,15 +170,19 @@ class UploadsMiddleware(AgentMiddleware[UploadsMiddlewareState]):
             if not isinstance(f, dict):
                 continue
             filename = f.get("filename") or ""
+            stored_filename = f.get("stored_filename") or filename
             if not filename or Path(filename).name != filename:
                 continue
-            if uploads_dir is not None and not (uploads_dir / filename).is_file():
+            if not stored_filename or Path(stored_filename).name != stored_filename:
+                continue
+            if uploads_dir is not None and not (uploads_dir / stored_filename).is_file():
                 continue
             files.append(
                 {
                     "filename": filename,
+                    "stored_filename": stored_filename,
                     "size": int(f.get("size") or 0),
-                    "path": f"/mnt/user-data/uploads/{filename}",
+                    "path": f"/mnt/user-data/uploads/{stored_filename}",
                     "extension": Path(filename).suffix,
                 }
             )
@@ -227,11 +232,11 @@ class UploadsMiddleware(AgentMiddleware[UploadsMiddlewareState]):
         new_files = self._files_from_kwargs(last_message, uploads_dir) or []
 
         # Collect historical files from the uploads directory (all except the new ones)
-        new_filenames = {f["filename"] for f in new_files}
+        new_stored_filenames = {f["stored_filename"] for f in new_files}
         historical_files: list[dict] = []
         if uploads_dir and uploads_dir.exists():
             for file_path in sorted(uploads_dir.iterdir()):
-                if file_path.is_file() and file_path.name not in new_filenames:
+                if file_path.is_file() and file_path.name not in new_stored_filenames:
                     stat = file_path.stat()
                     outline, preview = _extract_outline_for_file(file_path)
                     historical_files.append(
@@ -248,7 +253,7 @@ class UploadsMiddleware(AgentMiddleware[UploadsMiddlewareState]):
         # Attach outlines to new files as well
         if uploads_dir:
             for file in new_files:
-                phys_path = uploads_dir / file["filename"]
+                phys_path = uploads_dir / file["stored_filename"]
                 outline, preview = _extract_outline_for_file(phys_path)
                 file["outline"] = outline
                 file["outline_preview"] = preview
